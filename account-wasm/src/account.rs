@@ -1438,7 +1438,9 @@ mod tests {
                             response.result = ['0xffffffffffffffffffffffffffffffff', '0x0']; break;
                         case 'cartridge_addExecuteOutsideTransaction':
                             if (errorCode === 0) response.result = {transaction_hash: '0x123'};
-                            else response.error = {code: errorCode, message: 'paymaster test error'};
+                            else response.error = {code: errorCode, message: errorCode === -32600
+                                ? 'Unsupported method: ' + request.method + ' on STARKNET_MAINNET'
+                                : 'paymaster test error'};
                             break;
                         case 'starknet_estimateFee':
                             response.result = [{
@@ -1558,8 +1560,8 @@ mod tests {
         }
 
         #[wasm_bindgen_test]
-        async fn fallback_tolerates_price_drift_for_both_rpc_errors_and_amount_multipliers() {
-            for error_code in [-32003, -32004] {
+        async fn fallback_tolerates_price_drift_for_every_rpc_error_and_amount_multiplier() {
+            for error_code in [-32003, -32004, -32600, -32601] {
                 for multiplier in [None, Some(10.0)] {
                     let (_rpc, account, calls) = account(error_code, u64::MAX).await;
                     account
