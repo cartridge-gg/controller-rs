@@ -536,6 +536,22 @@ pub enum ExecuteFromOutsideError {
     ExecuteFromOutsideNotSupported(String),
 }
 
+/// Whether the node rejected the request because it does not implement the
+/// method. Plain Starknet nodes have no `cartridge_addExecuteOutsideTransaction`,
+/// so nothing was submitted and the caller may self-fund instead.
+///
+/// `-32601` is JSON-RPC's "method not found". Alchemy answers `-32600`
+/// ("Unsupported method: ..."), a code that also covers malformed requests, so
+/// that one counts only together with its message.
+fn is_method_unsupported(error: &JsonRpcError) -> bool {
+    error.code == -32601
+        || (error.code == -32600
+            && error
+                .message
+                .to_ascii_lowercase()
+                .contains("unsupported method"))
+}
+
 impl From<JsonRpcError> for ExecuteFromOutsideError {
     fn from(error: JsonRpcError) -> Self {
         match error.clone() {
@@ -550,7 +566,7 @@ impl From<JsonRpcError> for ExecuteFromOutsideError {
                 parse_transaction_execution_error(&err)
             }
             err if err.code == -32005 => ExecuteFromOutsideError::RateLimitExceeded,
-            err if err.code == -32003 || err.code == -32004 => {
+            err if err.code == -32003 || err.code == -32004 || is_method_unsupported(&err) => {
                 ExecuteFromOutsideError::ExecuteFromOutsideNotSupported(err.message)
             }
             _ => match TryInto::<StarknetError>::try_into(&error) {
@@ -691,6 +707,49 @@ mod tests {
             _ => {
                 panic!("Expected ExecuteFromOutsideNotSupported, got: {error_from_json:?}");
             }
+        }
+    }
+
+    #[test]
+    fn test_unsupported_method_maps_to_paymaster_not_supported() {
+        for response in [
+            // Alchemy's reply, recorded on mainnet
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"Unsupported method: cartridge_addExecuteOutsideTransaction on STARKNET_MAINNET"}}"#,
+            // JSON-RPC 2.0 standard reply
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}"#,
+        ] {
+            let response: JsonRpcResponse<ExecuteFromOutsideResponse> =
+                serde_json::from_str(response).unwrap();
+            let JsonRpcResponse::Error { error, .. } = response else {
+                panic!("expected an error response");
+            };
+            let error = ExecuteFromOutsideError::from(error);
+            assert!(
+                matches!(
+                    error,
+                    ExecuteFromOutsideError::ExecuteFromOutsideNotSupported(_)
+                ),
+                "got: {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_other_request_errors_do_not_map_to_paymaster_not_supported() {
+        for (code, message) in [
+            (-32600, "Invalid request"),
+            (-32602, "Invalid params"),
+            (-32603, "Internal error"),
+        ] {
+            let error = ExecuteFromOutsideError::from(JsonRpcError {
+                code,
+                message: message.to_string(),
+                data: None,
+            });
+            assert!(
+                matches!(error, ExecuteFromOutsideError::ProviderError(_)),
+                "{code}: got {error:?}"
+            );
         }
     }
 }
