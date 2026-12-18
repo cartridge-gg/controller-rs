@@ -3,9 +3,9 @@
 set -ex
 
 # Ensure wasm-opt is installed
-if ! command -v wasm-opt &>/dev/null; then
+if ! command -v wasm-opt >/dev/null 2>&1; then
     echo "Installing wasm-opt..."
-    npm install -g wasm-opt
+    npm install -g binaryen@132.0.0
 fi
 
 # Change to the account-wasm directory
@@ -25,3 +25,12 @@ RUSTFLAGS='-C link-arg=-s -C opt-level=z -C codegen-units=1 -C target-feature=+b
 
 rm -f pkg-controller/.gitignore
 rm -f pkg-session/.gitignore
+
+node --input-type=module <<'NODE'
+import { readFileSync } from 'node:fs';
+
+for (const path of ['pkg-controller/account_wasm_bg.wasm', 'pkg-session/session_wasm_bg.wasm']) {
+    console.log('Checking WebAssembly compilation:', path);
+    await WebAssembly.compile(readFileSync(path));
+}
+NODE
