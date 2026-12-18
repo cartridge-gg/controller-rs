@@ -5,7 +5,7 @@ set -ex
 # Ensure wasm-opt is installed
 if ! command -v wasm-opt >/dev/null 2>&1; then
     echo "Installing wasm-opt..."
-    npm install -g wasm-opt@2.0.1
+    npm install -g binaryen@132.0.0
 fi
 
 # Change to the account-wasm directory
